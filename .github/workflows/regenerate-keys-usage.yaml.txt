@@ -1,16 +1,83 @@
+
 name: Use Regenerate Azure Keys
 
 on:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options:
+          - dev
+          - qa
+          - prod
+
+      regenerate_cosmos_rw_primary:
+        description: 'Regenerate Cosmos DB RW Primary Key'
+        required: false
+        type: boolean
+        default: false
+
+      regenerate_cosmos_rw_secondary:
+        description: 'Regenerate Cosmos DB RW Secondary Key'
+        required: false
+        type: boolean
+        default: false
+
+      regenerate_cosmos_ro_primary:
+        description: 'Regenerate Cosmos DB RO Primary Key'
+        required: false
+        type: boolean
+        default: false
+
+      regenerate_cosmos_ro_secondary:
+        description: 'Regenerate Cosmos DB RO Secondary Key'
+        required: false
+        type: boolean
+        default: false
+
+      regenerate_storage_primary:
+        description: 'Regenerate Storage Account Primary Key'
+        required: false
+        type: boolean
+        default: false
+
+      regenerate_storage_secondary:
+        description: 'Regenerate Storage Account Secondary Key'
+        required: false
+        type: boolean
+        default: false
+
+# Prevent simultaneous rotations for the same environment.
+concurrency:
+  group: azure-key-rotation-${{ inputs.environment }}
+  cancel-in-progress: false
 
 jobs:
-  call-regenerate-keys:
-    uses: ./.github/workflows/regenerate-azure-keys-template.yml
+  regenerate-keys:
+    name: Regenerate Azure Keys
+    uses: ./.github/workflows/regenerate-azure-keys.yml
+
     with:
-      regenerate_cosmos_rw_primary: true
-      regenerate_cosmos_rw_secondary: false
-      regenerate_cosmos_ro_primary: true
-      regenerate_cosmos_ro_secondary: false
-      regenerate_storage_primary: true
-      regenerate_storage_secondary: false
-      environment: 'prod'
+      environment: ${{ inputs.environment }}
+
+      regenerate_cosmos_rw_primary: ${{ inputs.regenerate_cosmos_rw_primary }}
+      regenerate_cosmos_rw_secondary: ${{ inputs.regenerate_cosmos_rw_secondary }}
+      regenerate_cosmos_ro_primary: ${{ inputs.regenerate_cosmos_ro_primary }}
+      regenerate_cosmos_ro_secondary: ${{ inputs.regenerate_cosmos_ro_secondary }}
+
+      regenerate_storage_primary: ${{ inputs.regenerate_storage_primary }}
+      regenerate_storage_secondary: ${{ inputs.regenerate_storage_secondary }}
+
+      # Cosmos DB Key Vault secret names (consistent across environments)
+      cosmos_rw_primary_secret_name: CosmosDB-Primary-RW
+      cosmos_rw_secondary_secret_name: CosmosDB-Secondary-RW
+      cosmos_ro_primary_secret_name: CosmosDB-Primary-RO
+      cosmos_ro_secondary_secret_name: CosmosDB-Secondary-RO
+
+      # Storage Account Key Vault secret names (consistent across environments)
+      storage_primary_secret_name: Storage-Primary-Key
+      storage_secondary_secret_name: Storage-Secondary-Key
+
+    secrets: inherit
