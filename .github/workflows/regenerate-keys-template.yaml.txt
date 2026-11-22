@@ -9,37 +9,31 @@ on:
         required: false
         type: boolean
         default: false
-
       regenerate_cosmos_rw_secondary:
         description: 'Regenerate Cosmos DB RW Secondary Key'
         required: false
         type: boolean
         default: false
-
       regenerate_cosmos_ro_primary:
         description: 'Regenerate Cosmos DB RO Primary Key'
         required: false
         type: boolean
         default: false
-
       regenerate_cosmos_ro_secondary:
         description: 'Regenerate Cosmos DB RO Secondary Key'
         required: false
         type: boolean
         default: false
-
       regenerate_storage_primary:
         description: 'Regenerate Storage Account Primary Key'
         required: false
         type: boolean
         default: false
-
       regenerate_storage_secondary:
         description: 'Regenerate Storage Account Secondary Key'
         required: false
         type: boolean
         default: false
-
       environment:
         description: 'Target environment (dev, qa, prod)'
         required: true
@@ -47,36 +41,31 @@ on:
 
 jobs:
   regenerate-keys:
-    runs-on: self-hosted
+    runs-on: [self-hosted, linux, azure]
 
-    # OIDC authentication permissions
+    # Enable concurrency control if required by the consuming workflow.
+    # concurrency:
+    #   group: azure-key-rotation-${{ inputs.environment }}
+    #   cancel-in-progress: false
+
     permissions:
       id-token: write
       contents: read
-
-    # Prevent simultaneous key rotations for the same environment
-    concurrency:
-      group: azure-key-rotation-${{ inputs.environment }}
-      cancel-in-progress: false
 
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
       ENVIRONMENT: ${{ inputs.environment }}
-
       REGENERATE_COSMOS_RW_PRIMARY: ${{ inputs.regenerate_cosmos_rw_primary }}
       REGENERATE_COSMOS_RW_SECONDARY: ${{ inputs.regenerate_cosmos_rw_secondary }}
       REGENERATE_COSMOS_RO_PRIMARY: ${{ inputs.regenerate_cosmos_ro_primary }}
       REGENERATE_COSMOS_RO_SECONDARY: ${{ inputs.regenerate_cosmos_ro_secondary }}
-
       REGENERATE_STORAGE_PRIMARY: ${{ inputs.regenerate_storage_primary }}
       REGENERATE_STORAGE_SECONDARY: ${{ inputs.regenerate_storage_secondary }}
 
     steps:
-
-      # OIDC authentication - Recommended
+      # Authenticate to Azure using OIDC (recommended).
       - name: Login to Azure using OIDC
         uses: azure/login@v3
         with:
@@ -84,38 +73,38 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # Validate environment and set resource names
+      # Alternative authentication using Client Secret (use instead of OIDC).
+      # - name: Login to Azure using Client Secret
+      #   shell: bash
+      #   env:
+      #     AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      #   run: |
+      #     set -euo pipefail
+      #     az login --service-principal --username "$AZURE_CLIENT_ID" --password "$AZURE_CLIENT_SECRET" --tenant "$AZURE_TENANT_ID" --output none
+      #     az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+
+      # Configure environment-specific Azure resource names.
       - name: Configure Azure Resources
         shell: bash
         run: |
           set -euo pipefail
-
           if [[ ! "$ENVIRONMENT" =~ ^[a-z0-9-]+$ ]]; then
             echo "Invalid environment name"
             exit 1
           fi
-
           COSMOS_DB_NAME="your-cosmos-db-name-${ENVIRONMENT}"
           RESOURCE_GROUP="your-resource-group-${ENVIRONMENT}"
           STORAGE_ACCOUNT_NAME="your-storage-account-name-${ENVIRONMENT}"
           KEY_VAULT_NAME="your-key-vault-${ENVIRONMENT}"
-
           echo "COSMOS_DB_NAME=$COSMOS_DB_NAME" >> "$GITHUB_ENV"
           echo "RESOURCE_GROUP=$RESOURCE_GROUP" >> "$GITHUB_ENV"
           echo "STORAGE_ACCOUNT_NAME=$STORAGE_ACCOUNT_NAME" >> "$GITHUB_ENV"
           echo "KEY_VAULT_NAME=$KEY_VAULT_NAME" >> "$GITHUB_ENV"
-
           az account set --subscription "$AZURE_SUBSCRIPTION_ID"
 
-      # Regenerate Cosmos DB keys
+      # Regenerate selected Cosmos DB keys and store them in Key Vault.
       - name: Regenerate and Store Cosmos DB Keys
-        if: >-
-          ${{
-            inputs.regenerate_cosmos_rw_primary ||
-            inputs.regenerate_cosmos_rw_secondary ||
-            inputs.regenerate_cosmos_ro_primary ||
-            inputs.regenerate_cosmos_ro_secondary
-          }}
+        if: ${{ inputs.regenerate_cosmos_rw_primary || inputs.regenerate_cosmos_rw_secondary || inputs.regenerate_cosmos_ro_primary || inputs.regenerate_cosmos_ro_secondary }}
         shell: bash
         run: |
           set -euo pipefail
@@ -123,14 +112,11 @@ jobs:
           store_secret() {
             local secret_name="$1"
             local secret_value="$2"
-
             if [[ -z "$secret_value" || "$secret_value" == "None" ]]; then
               echo "Failed to retrieve $secret_name"
               return 1
             fi
-
             echo "::add-mask::$secret_value"
-
             az keyvault secret set \
               --vault-name "$KEY_VAULT_NAME" \
               --name "$secret_name" \
@@ -138,7 +124,6 @@ jobs:
               --query id \
               --output tsv \
               --only-show-errors > /dev/null
-
             echo "Successfully updated $secret_name"
           }
 
@@ -149,7 +134,6 @@ jobs:
               --key-kind primary \
               --query primaryMasterKey \
               --output tsv)
-
             store_secret "CosmosDB-Primary-RW" "$key"
             unset key
           fi
@@ -161,7 +145,6 @@ jobs:
               --key-kind secondary \
               --query secondaryMasterKey \
               --output tsv)
-
             store_secret "CosmosDB-Secondary-RW" "$key"
             unset key
           fi
@@ -173,7 +156,6 @@ jobs:
               --key-kind primaryReadonly \
               --query primaryReadonlyMasterKey \
               --output tsv)
-
             store_secret "CosmosDB-Primary-RO" "$key"
             unset key
           fi
@@ -185,18 +167,13 @@ jobs:
               --key-kind secondaryReadonly \
               --query secondaryReadonlyMasterKey \
               --output tsv)
-
             store_secret "CosmosDB-Secondary-RO" "$key"
             unset key
           fi
 
-      # Regenerate Storage Account keys
+      # Regenerate selected Storage Account keys and store them in Key Vault.
       - name: Regenerate and Store Storage Account Keys
-        if: >-
-          ${{
-            inputs.regenerate_storage_primary ||
-            inputs.regenerate_storage_secondary
-          }}
+        if: ${{ inputs.regenerate_storage_primary || inputs.regenerate_storage_secondary }}
         shell: bash
         run: |
           set -euo pipefail
@@ -204,14 +181,11 @@ jobs:
           store_secret() {
             local secret_name="$1"
             local secret_value="$2"
-
             if [[ -z "$secret_value" || "$secret_value" == "None" ]]; then
               echo "Failed to retrieve $secret_name"
               return 1
             fi
-
             echo "::add-mask::$secret_value"
-
             az keyvault secret set \
               --vault-name "$KEY_VAULT_NAME" \
               --name "$secret_name" \
@@ -219,42 +193,37 @@ jobs:
               --query id \
               --output tsv \
               --only-show-errors > /dev/null
-
             echo "Successfully updated $secret_name"
           }
 
+          # Regenerate and store primary Storage Account key (key1).
           if [[ "$REGENERATE_STORAGE_PRIMARY" == "true" ]]; then
-
             az storage account keys renew \
               --account-name "$STORAGE_ACCOUNT_NAME" \
               --resource-group "$RESOURCE_GROUP" \
               --key primary \
               --only-show-errors > /dev/null
-
-            key=$(az storage account keys list \
+            key1=$(az storage account keys list \
               --account-name "$STORAGE_ACCOUNT_NAME" \
               --resource-group "$RESOURCE_GROUP" \
               --query "[?keyName=='key1'].value | [0]" \
               --output tsv)
-
-            store_secret "Storage-Primary-Key" "$key"
-            unset key
+            store_secret "Storage-Primary-Key" "$key1"
+            unset key1
           fi
 
+          # Regenerate and store secondary Storage Account key (key2).
           if [[ "$REGENERATE_STORAGE_SECONDARY" == "true" ]]; then
-
             az storage account keys renew \
               --account-name "$STORAGE_ACCOUNT_NAME" \
               --resource-group "$RESOURCE_GROUP" \
               --key secondary \
               --only-show-errors > /dev/null
-
-            key=$(az storage account keys list \
+            key2=$(az storage account keys list \
               --account-name "$STORAGE_ACCOUNT_NAME" \
               --resource-group "$RESOURCE_GROUP" \
               --query "[?keyName=='key2'].value | [0]" \
               --output tsv)
-
-            store_secret "Storage-Secondary-Key" "$key"
-            unset key
+            store_secret "Storage-Secondary-Key" "$key2"
+            unset key2
           fi
