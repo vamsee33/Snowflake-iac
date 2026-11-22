@@ -1,0 +1,112 @@
+name: Regenerate Azure Keys
+
+on:
+  workflow_dispatch:
+    inputs:
+      regenerate_cosmos_rw_primary:
+        description: 'Regenerate Cosmos DB RW Primary Key'
+        required: false
+        default: false
+      regenerate_cosmos_rw_secondary:
+        description: 'Regenerate Cosmos DB RW Secondary Key'
+        required: false
+        default: false
+      regenerate_cosmos_ro_primary:
+        description: 'Regenerate Cosmos DB RO Primary Key'
+        required: false
+        default: false
+      regenerate_cosmos_ro_secondary:
+        description: 'Regenerate Cosmos DB RO Secondary Key'
+        required: false
+        default: false
+      regenerate_storage_primary:
+        description: 'Regenerate Storage Account Primary Key'
+        required: false
+        default: false
+      regenerate_storage_secondary:
+        description: 'Regenerate Storage Account Secondary Key'
+        required: false
+        default: false
+      environment:
+        description: 'Target environment (e.g., dev, prod)'
+        required: true
+
+jobs:
+  regenerate-keys:
+    runs-on: self-hosted
+    environment:
+      name: ${{ github.event.inputs.environment }}
+    env:
+      # Environment variables are set using GitHub secrets for security
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v2
+
+    - name: Login to Azure
+      run: |
+        # Log in to Azure using a service principal
+        az login --service-principal -u $AZURE_CLIENT_ID -p $AZURE_CLIENT_SECRET --tenant $AZURE_TENANT_ID
+
+    - name: Set Azure Subscription
+      run: az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+
+    - name: Regenerate and Store Cosmos DB Keys
+      if: ${{ inputs.regenerate_cosmos_rw_primary || inputs.regenerate_cosmos_rw_secondary || inputs.regenerate_cosmos_ro_primary || inputs.regenerate_cosmos_ro_secondary }}
+      run: |
+        cosmos_db_name="your-cosmos-db-name-${{ job.environment.name }}"
+        resource_group="your-resource-group-${{ job.environment.name }}"
+
+        # Regenerate and mask Cosmos DB RW Primary Key
+        if [ "${{ inputs.regenerate_cosmos_rw_primary }}" == "true" ]; then
+          primary_rw_key=$(az cosmosdb keys regenerate --name $cosmos_db_name --resource-group $resource_group --key-kind primary --output tsv --query primaryMasterKey)
+          echo "::add-mask::$primary_rw_key"
+          az keyvault secret set --vault-name your-key-vault --name CosmosDB-Primary-RW --value "$primary_rw_key"
+        fi
+
+        # Regenerate and mask Cosmos DB RW Secondary Key
+        if [ "${{ inputs.regenerate_cosmos_rw_secondary }}" == "true" ]; then
+          secondary_rw_key=$(az cosmosdb keys regenerate --name $cosmos_db_name --resource-group $resource_group --key-kind secondary --output tsv --query secondaryMasterKey)
+          echo "::add-mask::$secondary_rw_key"
+          az keyvault secret set --vault-name your-key-vault --name CosmosDB-Secondary-RW --value "$secondary_rw_key"
+        fi
+
+        # Regenerate and mask Cosmos DB RO Primary Key
+        if [ "${{ inputs.regenerate_cosmos_ro_primary }}" == "true" ]; then
+          primary_ro_key=$(az cosmosdb keys regenerate --name $cosmos_db_name --resource-group $resource_group --key-kind primaryReadonly --output tsv --query primaryReadonlyMasterKey)
+          echo "::add-mask::$primary_ro_key"
+          az keyvault secret set --vault-name your-key-vault --name CosmosDB-Primary-RO --value "$primary_ro_key"
+        fi
+
+        # Regenerate and mask Cosmos DB RO Secondary Key
+        if [ "${{ inputs.regenerate_cosmos_ro_secondary }}" == "true" ]; then
+          secondary_ro_key=$(az cosmosdb keys regenerate --name $cosmos_db_name --resource-group $resource_group --key-kind secondaryReadonly --output tsv --query secondaryReadonlyMasterKey)
+          echo "::add-mask::$secondary_ro_key"
+          az keyvault secret set --vault-name your-key-vault --name CosmosDB-Secondary-RO --value "$secondary_ro_key"
+        fi
+
+    - name: Regenerate and Store Storage Account Keys
+      if: ${{ inputs.regenerate_storage_primary || inputs.regenerate_storage_secondary }}
+      run: |
+        storage_account_name="your-storage-account-name-${{ job.environment.name }}"
+        resource_group="your-resource-group-${{ job.environment.name }}"
+
+        # Regenerate and mask Storage Account Primary Key
+        if [ "${{ inputs.regenerate_storage_primary }}" == "true" ]; then
+          primary_storage_key=$(az storage account keys renew --account-name $storage_account_name --resource-group $resource_group --key primary --query [0].value -o tsv)
+          echo "::add-mask::$primary_storage_key"
+          az keyvault secret set --vault-name your-key-vault --name Storage-Primary-Key --value "$primary_storage_key"
+        fi
+
+        # Regenerate and mask Storage Account Secondary Key
+        if [ "${{ inputs.regenerate_storage_secondary }}" == "true" ]; then
+          secondary_storage_key=$(az storage account keys renew --account-name $storage_account_name --resource-group $resource_group --key secondary --query [1].value -o tsv)
+          echo "::add-mask::$secondary_storage_key"
+          az keyvault secret set --vault-name your-key-vault --name Storage-Secondary-Key --value "$secondary_storage_key"
+        fi
+
+    # No explicit cleanup step necessary as az logout is handled automatically
