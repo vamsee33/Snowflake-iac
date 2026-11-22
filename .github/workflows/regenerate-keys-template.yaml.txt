@@ -39,9 +39,37 @@ on:
         required: true
         type: string
 
+      # Key Vault secret names
+      cosmos_rw_primary_secret_name:
+        description: 'Key Vault secret name for Cosmos DB RW Primary Key'
+        required: true
+        type: string
+      cosmos_rw_secondary_secret_name:
+        description: 'Key Vault secret name for Cosmos DB RW Secondary Key'
+        required: true
+        type: string
+      cosmos_ro_primary_secret_name:
+        description: 'Key Vault secret name for Cosmos DB RO Primary Key'
+        required: true
+        type: string
+      cosmos_ro_secondary_secret_name:
+        description: 'Key Vault secret name for Cosmos DB RO Secondary Key'
+        required: true
+        type: string
+      storage_primary_secret_name:
+        description: 'Key Vault secret name for Storage Account Primary Key'
+        required: true
+        type: string
+      storage_secondary_secret_name:
+        description: 'Key Vault secret name for Storage Account Secondary Key'
+        required: true
+        type: string
+
 jobs:
   regenerate-keys:
+    name: Regenerate Azure Keys
     runs-on: [self-hosted, linux, azure]
+    environment: ${{ inputs.environment }}
 
     # Enable concurrency control if required by the consuming workflow.
     # concurrency:
@@ -53,9 +81,6 @@ jobs:
       contents: read
 
     env:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ENVIRONMENT: ${{ inputs.environment }}
       REGENERATE_COSMOS_RW_PRIMARY: ${{ inputs.regenerate_cosmos_rw_primary }}
       REGENERATE_COSMOS_RW_SECONDARY: ${{ inputs.regenerate_cosmos_rw_secondary }}
@@ -63,6 +88,14 @@ jobs:
       REGENERATE_COSMOS_RO_SECONDARY: ${{ inputs.regenerate_cosmos_ro_secondary }}
       REGENERATE_STORAGE_PRIMARY: ${{ inputs.regenerate_storage_primary }}
       REGENERATE_STORAGE_SECONDARY: ${{ inputs.regenerate_storage_secondary }}
+
+      # Key Vault secret names from calling workflow
+      COSMOS_RW_PRIMARY_SECRET_NAME: ${{ inputs.cosmos_rw_primary_secret_name }}
+      COSMOS_RW_SECONDARY_SECRET_NAME: ${{ inputs.cosmos_rw_secondary_secret_name }}
+      COSMOS_RO_PRIMARY_SECRET_NAME: ${{ inputs.cosmos_ro_primary_secret_name }}
+      COSMOS_RO_SECONDARY_SECRET_NAME: ${{ inputs.cosmos_ro_secondary_secret_name }}
+      STORAGE_PRIMARY_SECRET_NAME: ${{ inputs.storage_primary_secret_name }}
+      STORAGE_SECONDARY_SECRET_NAME: ${{ inputs.storage_secondary_secret_name }}
 
     steps:
       # Authenticate to Azure using OIDC (recommended).
@@ -134,7 +167,7 @@ jobs:
               --key-kind primary \
               --query primaryMasterKey \
               --output tsv)
-            store_secret "CosmosDB-Primary-RW" "$key"
+            store_secret "$COSMOS_RW_PRIMARY_SECRET_NAME" "$key"
             unset key
           fi
 
@@ -145,7 +178,7 @@ jobs:
               --key-kind secondary \
               --query secondaryMasterKey \
               --output tsv)
-            store_secret "CosmosDB-Secondary-RW" "$key"
+            store_secret "$COSMOS_RW_SECONDARY_SECRET_NAME" "$key"
             unset key
           fi
 
@@ -156,7 +189,7 @@ jobs:
               --key-kind primaryReadonly \
               --query primaryReadonlyMasterKey \
               --output tsv)
-            store_secret "CosmosDB-Primary-RO" "$key"
+            store_secret "$COSMOS_RO_PRIMARY_SECRET_NAME" "$key"
             unset key
           fi
 
@@ -167,7 +200,7 @@ jobs:
               --key-kind secondaryReadonly \
               --query secondaryReadonlyMasterKey \
               --output tsv)
-            store_secret "CosmosDB-Secondary-RO" "$key"
+            store_secret "$COSMOS_RO_SECONDARY_SECRET_NAME" "$key"
             unset key
           fi
 
@@ -208,7 +241,7 @@ jobs:
               --resource-group "$RESOURCE_GROUP" \
               --query "[?keyName=='key1'].value | [0]" \
               --output tsv)
-            store_secret "Storage-Primary-Key" "$key1"
+            store_secret "$STORAGE_PRIMARY_SECRET_NAME" "$key1"
             unset key1
           fi
 
@@ -224,6 +257,6 @@ jobs:
               --resource-group "$RESOURCE_GROUP" \
               --query "[?keyName=='key2'].value | [0]" \
               --output tsv)
-            store_secret "Storage-Secondary-Key" "$key2"
+            store_secret "$STORAGE_SECONDARY_SECRET_NAME" "$key2"
             unset key2
           fi
